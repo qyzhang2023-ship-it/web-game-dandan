@@ -38,10 +38,10 @@ if(type==='spike'){spikes.push({x:f.x+f.face*78,owner:f,life:35})}}
 function roll(f,dir){if(f.cool>0||f.stun>0||f.roll>0||f.hp<=0)return;f.roll=26;f.rollDir=dir;f.vx=dir*8;f.cool=38}
 function playerUpdate(f){let left=keys.has('a'),right=keys.has('d'),down=keys.has('s'),up=pressed.has('w');
 f.crouch=down&&f.roll<=0&&!keys.has('a')&&!keys.has('d');
-if(down&&left&&pressed.has('a'))roll(f,-1);if(down&&right&&pressed.has('d'))roll(f,1);
+if(down&&left&&(pressed.has('a')||pressed.has('s')))roll(f,-1);if(down&&right&&(pressed.has('d')||pressed.has('s')))roll(f,1);
 if(up&&!f.air&&f.roll<=0&&f.stun<=0){f.vy=-13;f.air=true}
 if(f.roll<=0&&f.stun<=0){if(left&&!down)f.vx=-3.4;else if(right&&!down)f.vx=3.4;else if(!f.air)f.vx*=.68}
-if(pressed.has('j')&&keys.has('k'))startAttack(f,'cannon');else if(pressed.has('i')&&keys.has('k'))startAttack(f,'spike');else if(pressed.has('j'))startAttack(f,'punch');else if(pressed.has('l'))startAttack(f,'kick');
+if(keys.has('j')&&keys.has('k')&&(pressed.has('j')||pressed.has('k')))startAttack(f,'cannon');else if(keys.has('i')&&keys.has('k')&&(pressed.has('i')||pressed.has('k')))startAttack(f,'spike');else if(pressed.has('j'))startAttack(f,'punch');else if(pressed.has('l'))startAttack(f,'kick');
 }
 function aiUpdate(f,enemy){let d=enemy.x-f.x,ad=Math.abs(d);f.face=d>=0?1:-1;if(f.stun>0)return;
 f.aiThink--;if(f.aiThink<=0){f.aiThink=10+Math.random()*14;
