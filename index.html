@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>弹弹格斗场</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101522;color:#eef3ff;font-family:system-ui,"Microsoft YaHei",sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:18px}
+main{width:min(100%,1000px)}header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}h1{font-size:clamp(22px,4vw,32px);margin:0;color:#ffe28a;letter-spacing:2px}.sub{color:#9eacc7;font-size:13px}
+.arena{position:relative;border:4px solid #52627e;border-radius:10px;overflow:hidden;background:#19253b;box-shadow:0 18px 60px #0008}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
+.hud{position:absolute;top:14px;left:3%;right:3%;display:grid;grid-template-columns:1fr 90px 1fr;gap:12px;align-items:center;pointer-events:none}
+.name{font-weight:900;text-shadow:2px 2px #172035;margin-bottom:5px}.right{text-align:right}.bar{height:16px;background:#28334b;border:2px solid #d8e2f5;border-radius:3px;overflow:hidden}.fill{height:100%;width:100%;background:linear-gradient(90deg,#4ce08a,#b7f77c);transition:width .15s}.right .fill{margin-left:auto;background:linear-gradient(90deg,#ffbd61,#ff626d)}.timer{text-align:center;font-size:28px;font-weight:1000;color:#fff2b0;text-shadow:2px 3px #111}
+.controls{display:grid;grid-template-columns:1.3fr 1fr;gap:12px;margin-top:12px}.panel{background:#1b263b;border:1px solid #394963;border-radius:8px;padding:12px}.panel h2{font-size:14px;color:#ffe28a;margin:0 0 8px}.keys{display:flex;flex-wrap:wrap;gap:6px}.key{background:#2d3c58;border:1px solid #637795;border-bottom-width:3px;border-radius:5px;padding:4px 8px;font-size:12px;color:#fff}.hint{font-size:12px;color:#b6c4dc;line-height:1.8}.actions{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px}button{border:0;border-radius:6px;background:#f0c65f;color:#222b3b;font-weight:900;padding:10px 16px;cursor:pointer}button:hover{filter:brightness(1.1)}#status{font-size:12px;color:#aebbd1}
+@media(max-width:620px){.controls{grid-template-columns:1fr}.hud{grid-template-columns:1fr 54px 1fr;gap:6px}.timer{font-size:21px}.bar{height:13px}}
+</style></head>
+<body><main>
+<header><div><h1>弹弹格斗场</h1><div class="sub">PIXEL DUEL · 玩家 VS 智能对手</div></div><div id="status">准备开战</div></header>
+<div class="arena"><canvas id="game" width="960" height="540"></canvas>
+<div class="hud"><div><div class="name">PLAYER 1</div><div class="bar"><div class="fill" id="hp1"></div></div></div><div class="timer" id="timer">99</div><div class="right"><div class="name">CPU RIVAL</div><div class="bar"><div class="fill" id="hp2"></div></div></div></div>
+</div>
+<div class="controls"><section class="panel"><h2>操作说明</h2><div class="keys"><span class="key">A / D 移动</span><span class="key">W 跳跃</span><span class="key">S 蹲下</span><span class="key">S + A / D 翻滚</span><span class="key">J 普通拳</span><span class="key">L 踢击</span><span class="key">J + K 手炮</span><span class="key">I + K 地刺</span><span class="key">空格 重开</span></div></section>
+<section class="panel"><h2>战斗提示</h2><div class="hint">拳脚攻击需要贴近对手。蹲下或翻滚可以躲避普通拳脚与手炮；跳跃可以躲开地刺。合理使用远程技能，抓住对手硬直反击！</div><div class="actions"><span id="message">先发制人，赢下这一局！</span><button id="restart">重新开始</button></div></section></div>
+</main>
+<script>
+(()=>{
+const c=document.getElementById('game'),x=c.getContext('2d'),W=960,H=540,ground=444;
+const keys=new Set(),pressed=new Set();
+let p1,p2,shots=[],spikes=[],frame=0,time=99,ended=false,shake=0;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function fighter(x0,player){return {x:x0,y:ground,vx:0,vy:0,face:player?1:-1,hp:100,player, crouch:false,roll:0,rollDir:0,attack:0,attackType:'',cool:0,stun:0,walk:0,air:false,aiThink:0,aiAction:''}}
+function reset(){p1=fighter(300,true);p2=fighter(660,false);shots=[];spikes=[];frame=0;time=99;ended=false;shake=0;document.getElementById('message').textContent='先发制人，赢下这一局！';document.getElementById('status').textContent='战斗进行中';updateHud()}
+function updateHud(){document.getElementById('hp1').style.width=p1.hp+'%';document.getElementById('hp2').style.width=p2.hp+'%';document.getElementById('timer').textContent=Math.ceil(time)}
+function hit(attacker,defender,type){if(defender.hp<=0)return;const dist=Math.abs(attacker.x-defender.x);if(type==='spike'){if(defender.air||defender.y<ground-35)return;if(dist<68){damage(defender,13,attacker.face*4);}}else if(type==='cannon'){if(defender.crouch||defender.roll>0)return;if(dist<32){damage(defender,14,attacker.face*5)}}else{if(defender.crouch||defender.roll>0)return;let reach=type==='kick'?88:70;if(dist<reach&&Math.abs(attacker.y-defender.y)<65){damage(defender,type==='kick'?11:8,attacker.face*5)}}}
+function damage(f,n,k){f.hp=clamp(f.hp-n,0,100);f.stun=15;f.vx=k;shake=7;updateHud()}
+function startAttack(f,type){if(f.cool>0||f.stun>0||f.roll>0||f.hp<=0)return;f.attack=type==='cannon'?28:type==='spike'?32:18;f.attackType=type;f.cool=type==='cannon'?48:type==='spike'?58: type==='kick'?30:23;
+if(type==='cannon'){shots.push({x:f.x+f.face*30,y:f.y-65,vx:f.face*8,owner:f,life:90,type:'cannon'})}
+if(type==='spike'){spikes.push({x:f.x+f.face*78,owner:f,life:35})}}
+function roll(f,dir){if(f.cool>0||f.stun>0||f.roll>0||f.hp<=0)return;f.roll=26;f.rollDir=dir;f.vx=dir*8;f.cool=38}
+function playerUpdate(f){let left=keys.has('a'),right=keys.has('d'),down=keys.has('s'),up=pressed.has('w');
+f.crouch=down&&f.roll<=0&&!keys.has('a')&&!keys.has('d');
+if(down&&left&&pressed.has('a'))roll(f,-1);if(down&&right&&pressed.has('d'))roll(f,1);
+if(up&&!f.air&&f.roll<=0&&f.stun<=0){f.vy=-13;f.air=true}
+if(f.roll<=0&&f.stun<=0){if(left&&!down)f.vx=-3.4;else if(right&&!down)f.vx=3.4;else if(!f.air)f.vx*=.68}
+if(pressed.has('j')&&keys.has('k'))startAttack(f,'cannon');else if(pressed.has('i')&&keys.has('k'))startAttack(f,'spike');else if(pressed.has('j'))startAttack(f,'punch');else if(pressed.has('l'))startAttack(f,'kick');
+}
+function aiUpdate(f,enemy){let d=enemy.x-f.x,ad=Math.abs(d);f.face=d>=0?1:-1;if(f.stun>0)return;
+f.aiThink--;if(f.aiThink<=0){f.aiThink=10+Math.random()*14;
+if(ad>210)f.aiAction='approach';else if(enemy.attack>0&&Math.random()<.48)f.aiAction=Math.random()<.5?'duck':'jump';else if(ad<100)f.aiAction=Math.random()<.45?'kick':'punch';else f.aiAction=Math.random()<.35?'cannon':'approach';
+}
+f.crouch=f.aiAction==='duck'&&f.roll<=0;
+if(f.aiAction==='jump'&&!f.air&&Math.random()<.14){f.vy=-12;f.air=true}
+if(ad>95&&f.aiAction==='approach'){f.vx=Math.sign(d)*2.5}else if(!f.air)f.vx*=.72;
+if(ad<100&&f.cool<=0&&Math.random()<.14)startAttack(f,Math.random()<.55?'kick':'punch');
+if(ad>130&&ad<370&&f.cool<=0&&Math.random()<.045)startAttack(f,'cannon');
+if(ad<220&&ad>100&&f.cool<=0&&Math.random()<.025)startAttack(f,'spike');
+}
+function updateF(f){if(f.cool>0)f.cool--;if(f.attack>0)f.attack--;if(f.stun>0)f.stun--;if(f.roll>0)f.roll--;
+if(f.air){f.vy+=.62;f.y+=f.vy;if(f.y>=ground){f.y=ground;f.vy=0;f.air=false}}
+f.x=clamp(f.x+f.vx,48,W-48);if(f.roll<=0&&f.stun<=0&&!f.crouch&&!f.air)f.vx*=.8;
+f.walk+=Math.abs(f.vx)*.12;
+if(f!==p1&&f!==p2)return;
+if(f.player)f.face=p2.x>=f.x?1:-1;
+}
+function combat(){for(const f of [p1,p2]){let e=f===p1?p2:p1;if(f.attack===10||f.attack===9){}if(f.attack>0&&f.attack%8===0&&(f.attackType==='punch'||f.attackType==='kick'))hit(f,e,f.attackType)}
+for(let i=shots.length-1;i>=0;i--){let s=shots[i];s.x+=s.vx;s.life--;let e=s.owner===p1?p2:p1;if(Math.abs(s.x-e.x)<24&&Math.abs(s.y-(e.y-60))<45){hit(s.owner,e,'cannon');shots.splice(i,1)}else if(s.life<=0||s.x<0||s.x>W)shots.splice(i,1)}
+for(let i=spikes.length-1;i>=0;i--){let s=spikes[i];s.life--;let e=s.owner===p1?p2:p1;if(s.life===25)hit(s.owner,e,'spike');if(s.life<=0)spikes.splice(i,1)}
+}
+function drawBackground(){let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#243653');g.addColorStop(1,'#121b2b');x.fillStyle=g;x.fillRect(0,0,W,H);
+x.fillStyle='#2d4564';for(let i=0;i<12;i++){let bx=i*90;x.fillRect(bx,210+(i%3)*24,65,ground-210-(i%3)*24);x.fillStyle='#3d5b7e';x.fillRect(bx+10,225+(i%3)*24,12,12);x.fillStyle='#2d4564'}
+x.fillStyle='#35465e';x.fillRect(0,ground+8,W,H-ground);x.fillStyle='#60718c';x.fillRect(0,ground+7,W,5);
+for(let i=0;i<24;i++){x.fillStyle=i%2?'#40536e':'#2a3a53';x.fillRect(i*42,ground+26,20,4)}}
+function drawF(f){let px=Math.round(f.x),py=Math.round(f.y),face=f.face; x.save();x.translate(px,py);x.scale(face,1);
+let body=f.player?'#58d8ff':'#ff6d78',dark=f.player?'#1b6eaa':'#a93655',skin='#ffd09c';
+if(f.roll>0){x.rotate((26-f.roll)*.28*face);x.fillStyle=body;x.fillRect(-22,-24,44,22);x.fillStyle=skin;x.fillRect(8,-30,17,15);x.fillStyle=dark;x.fillRect(-20,-8,38,8);x.restore();return}
+let crouch=f.crouch?1:0, bob=f.air?0:Math.sin(f.walk)*2;
+x.fillStyle='#111827';x.fillRect(-17,4,34,6);
+x.fillStyle=dark;x.fillRect(-13,-40+crouch*17+bob,26,25);x.fillStyle=body;x.fillRect(-16,-43+crouch*17+bob,32,22);
+x.fillStyle=skin;x.fillRect(2,-63+crouch*17+bob,22,20);x.fillStyle='#26334a';x.fillRect(8,-59+crouch*17+bob,4,4);
+x.fillStyle=dark;x.fillRect(-13,-19+crouch*17,10,20);x.fillRect(3,-19+crouch*17,10,20);
+x.fillStyle=body;x.fillRect(-14,0,12,5);x.fillRect(3,0,13,5);
+let armY=-36+crouch*17+bob;
+x.fillStyle=skin;x.fillRect(10,armY,24,7);
+if(f.attack>0&&(f.attackType==='punch'||f.attackType==='kick')){x.fillStyle=skin;x.fillRect(26,-40+crouch*17,30,8)}
+if(f.attack>0&&f.attackType==='kick'){x.fillStyle=dark;x.fillRect(3,-6,42,8)}
+x.restore()}
+function draw(){x.save();if(shake>0){x.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.82}drawBackground();for(const s of spikes){x.fillStyle='#8cf5c4';x.beginPath();x.moveTo(s.x-34,ground+8);x.lineTo(s.x,ground-45);x.lineTo(s.x+34,ground+8);x.fill();x.fillStyle='#d7ffe8';x.fillRect(s.x-3,ground-36,6,30)}
+for(const s of shots){x.fillStyle='#ffe58a';x.beginPath();x.arc(s.x,s.y,13,0,Math.PI*2);x.fill();x.fillStyle='#fff';x.fillRect(s.x-5,s.y-4,10,8)}
+drawF(p1);drawF(p2);
+if(ended){x.fillStyle='#08101dcc';x.fillRect(0,0,W,H);x.textAlign='center';x.fillStyle='#ffe28a';x.font='bold 54px monospace';x.fillText(p1.hp===p2.hp?'TIME UP':p1.hp>p2.hp?'YOU WIN!':'CPU WINS',W/2,245);x.fillStyle='#fff';x.font='20px sans-serif';x.fillText('按空格或点击重新开始',W/2,290)}
+x.restore()}
+function loop(){frame++;if(!ended){if(frame%60===0){time--;if(time<=0)ended=true}
+playerUpdate(p1);aiUpdate(p2,p1);updateF(p1);updateF(p2);combat();if(p1.hp<=0||p2.hp<=0){ended=true;document.getElementById('message').textContent=p1.hp>p2.hp?'胜利！':'再接再厉！';document.getElementById('status').textContent='本局结束'}updateHud()}draw();pressed.clear();requestAnimationFrame(loop)}
+window.addEventListener('keydown',e=>{let k=e.key.toLowerCase();if([' ','arrowup','arrowleft','arrowright','arrowdown'].includes(k))e.preventDefault();if(!keys.has(k))pressed.add(k);keys.add(k);if(k===' '&&ended)reset();if(k===' '&&frame<2)reset()});
+window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+document.getElementById('restart').onclick=reset;reset();loop();
+})();
+</script></body></html>
